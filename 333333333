@@ -1,0 +1,96 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+
+local localPlayer = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- Variables
+local trackedParts = {}
+local wallEnabled = false
+local npcHitboxEnabled = false
+local npcEspEnabled = false -- Renamed from showHitbox
+local wallConnections = {}
+local guiVisible = true
+local isUnloaded = false
+local originalSizes = {}
+local npcCache = {}
+local MAX_DISTANCE = 250 -- ระยะตรวจจับ NPC (studs)
+
+-- ============= Improved Notification System (Stacking + Sound) =============
+
+local notifications = {}
+local screenGui -- forward declare, created below
+
+local function playNotifySound()
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://9118828567" -- Soft ping sound, can change to any ID
+    sound.Volume = 1
+    sound.Parent = SoundService
+    sound:Play()
+    game:GetService("Debris"):AddItem(sound, 2)
+end
+
+local function updateNotificationPositions()
+    for i, notif in ipairs(notifications) do
+        notif.Position = UDim2.new(0, 10, 1, -70 - ((i-1) * 36))
+    end
+end
+
+local function notify(msg)
+    if not screenGui then return end
+    local notif = Instance.new("TextLabel", screenGui)
+    notif.Size = UDim2.new(0, 200, 0, 32)
+    notif.Position = UDim2.new(0, 10, 1, -70)
+    notif.BackgroundColor3 = Color3.new(0, 0, 0)
+    notif.BackgroundTransparency = 0.25
+    notif.TextColor3 = Color3.new(1, 1, 1)
+    notif.Font = Enum.Font.GothamBold
+    notif.TextSize = 18
+    notif.Text = msg
+    notif.ZIndex = 999
+    notif.AnchorPoint = Vector2.new(0,1)
+    Instance.new("UICorner", notif).CornerRadius = UDim.new(0, 8)
+    notif.Visible = true
+
+    table.insert(notifications, 1, notif)
+    updateNotificationPositions()
+    playNotifySound()
+
+    spawn(function()
+        wait(2)
+        for i=1,10 do
+            notif.TextTransparency = notif.TextTransparency + 0.1
+            notif.BackgroundTransparency = notif.BackgroundTransparency + 0.075
+            wait(0.05)
+        end
+        notif:Destroy()
+        for i, n in ipairs(notifications) do
+            if n == notif then
+                table.remove(notifications, i)
+                break
+            end
+        end
+        updateNotificationPositions()
+    end)
+end
+
+-- ============= END Notification System =============
+
+-- Destroy all ESP boxes
+local function destroyAllBoxes()
+    for part in pairs(trackedParts) do
+        if part and part.Parent then
+            local wallBox = part:FindFirstChild("Wall_Box")
+            if wallBox then wallBox:Destroy() end
+        end
+    end
+    trackedParts = {}
+end
+
+-- Reset the size of all Roots
+local function resetRootSizes()
+    for model, originalSize in pairs(originalSizes) do
+        if model and model.Parent and model:FindFirstChild("UpperTorso") then
